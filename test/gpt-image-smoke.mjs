@@ -9,21 +9,22 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 const projectRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const serverEntry = path.join(projectRoot, "dist", "index.js");
 
-const apiKey = process.env.OPENAI_API_KEY;
+const apiKey = process.env.GPT_IMAGE_API_KEY;
 if (!apiKey) {
-  console.error("OPENAI_API_KEY is required to run the smoke test.");
+  console.error("GPT_IMAGE_API_KEY is required to run the GPT Image smoke test.");
   process.exit(1);
 }
 
-const baseUrl = process.env.OPENAI_BASE_URL ?? "https://wukong.support/v1";
+const baseUrl =
+  process.env.GPT_IMAGE_BASE_URL ?? "https://wukong.support/v1";
 const outputDir = await mkdtemp(path.join(os.tmpdir(), "img-mcp-smoke-"));
 const childEnv = Object.fromEntries(
   Object.entries(process.env).filter(([, value]) => typeof value === "string"),
 );
 Object.assign(childEnv, {
-  OPENAI_API_KEY: apiKey,
-  OPENAI_BASE_URL: baseUrl,
-  IMG_MODEL: "gpt-image-2.6-sunburst",
+  GPT_IMAGE_API_KEY: apiKey,
+  GPT_IMAGE_BASE_URL: baseUrl,
+  GPT_IMAGE_MODEL: "gpt-image-2.6-sunburst",
   IMG_OUTPUT_DIR: outputDir,
   IMG_TIMEOUT_MS: "600000",
 });
@@ -75,9 +76,11 @@ try {
     "convert_image",
     "crop_image",
     "echarts_to_image",
-    "edit_image",
+    "edit_image_gpt_image",
+    "edit_image_nano_banana",
     "extract_palette",
-    "generate_image",
+    "generate_image_gpt_image",
+    "generate_image_nano_banana",
     "get_image_info",
     "html_to_image",
     "remove_background",
@@ -96,7 +99,7 @@ try {
 
   const generated = await client.callTool(
     {
-      name: "generate_image",
+      name: "generate_image_gpt_image",
       arguments: {
         prompt:
           "A simple flat vector icon of a red apple on a clean white background, centered, no text",
@@ -112,7 +115,7 @@ try {
   );
   const { output: generateOutput, image: generatedImage } = assertImageResult(
     generated,
-    "generate_image",
+    "generate_image_gpt_image",
   );
   const generatedStat = await stat(generatedImage.path);
   assert.ok(generatedStat.isFile());
@@ -122,11 +125,14 @@ try {
     [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
     "saved file is not a PNG",
   );
-  console.log("generate_image:", JSON.stringify(generateOutput, null, 2));
+  console.log(
+    "generate_image_gpt_image:",
+    JSON.stringify(generateOutput, null, 2),
+  );
 
   const edited = await client.callTool(
     {
-      name: "edit_image",
+      name: "edit_image_gpt_image",
       arguments: {
         image: generatedImage.path,
         prompt: "Change the apple to green and add a subtle drop shadow",
@@ -143,17 +149,20 @@ try {
   );
   const { output: editOutput, image: editedImage } = assertImageResult(
     edited,
-    "edit_image",
+    "edit_image_gpt_image",
   );
   assert.notEqual(editedImage.path, generatedImage.path);
   assert.equal(editOutput.model, "gpt-image-2.6-flare");
   const editedStat = await stat(editedImage.path);
   assert.ok(editedStat.isFile());
-  console.log("edit_image:", JSON.stringify(editOutput, null, 2));
+  console.log(
+    "edit_image_gpt_image:",
+    JSON.stringify(editOutput, null, 2),
+  );
 
   const rejected = await client.callTool(
     {
-      name: "edit_image",
+      name: "edit_image_gpt_image",
       arguments: {
         image: "relative-apple.png",
         prompt: "Make the apple blue",
@@ -168,7 +177,7 @@ try {
   if (process.env.SMOKE_MULTI === "1") {
     const multi = await client.callTool(
       {
-        name: "generate_image",
+        name: "generate_image_gpt_image",
         arguments: {
           prompt:
             "Two simple flat vector fruit icons side by side: a yellow banana and a purple grape cluster, white background, no text",

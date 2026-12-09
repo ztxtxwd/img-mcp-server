@@ -15,8 +15,10 @@ const fixtureDir = await mkdtemp(path.join(os.tmpdir(), "img-local-fixtures-"));
 const childEnv = Object.fromEntries(
   Object.entries(process.env).filter(([, value]) => typeof value === "string"),
 );
-delete childEnv.OPENAI_API_KEY;
-delete childEnv.OPENAI_BASE_URL;
+delete childEnv.GPT_IMAGE_API_KEY;
+delete childEnv.GPT_IMAGE_BASE_URL;
+delete childEnv.NANO_BANANA_API_KEY;
+delete childEnv.NANO_BANANA_BASE_URL;
 childEnv.IMG_OUTPUT_DIR = outputDir;
 
 const transport = new StdioClientTransport({
@@ -104,7 +106,24 @@ const photoPath = path.join(fixtureDir, "photo.jpg");
 
 try {
   const tools = await client.listTools();
-  assert.equal(tools.tools.length, 12);
+  assert.equal(tools.tools.length, 14);
+  for (const name of [
+    "generate_image_gpt_image",
+    "edit_image_gpt_image",
+    "generate_image_nano_banana",
+    "edit_image_nano_banana",
+  ]) {
+    assert.ok(
+      tools.tools.some((tool) => tool.name === name),
+      `${name} is missing`,
+    );
+  }
+  for (const legacyName of ["generate_image", "edit_image"]) {
+    assert.ok(
+      !tools.tools.some((tool) => tool.name === legacyName),
+      `${legacyName} should no longer be registered`,
+    );
+  }
   console.log("tools:", tools.tools.map((tool) => tool.name).join(", "));
 
   const info = await callTool("get_image_info", {
@@ -342,16 +361,27 @@ try {
   assert.equal(rejected.isError, true);
   assert.match(textOf(rejected), /absolute path/i);
 
-  const noKey = await client.callTool(
+  const noGptKey = await client.callTool(
     {
-      name: "generate_image",
+      name: "generate_image_gpt_image",
       arguments: { prompt: "a cat" },
     },
     undefined,
     { timeout: 30_000 },
   );
-  assert.equal(noKey.isError, true);
-  assert.match(textOf(noKey), /OPENAI_API_KEY/);
+  assert.equal(noGptKey.isError, true);
+  assert.match(textOf(noGptKey), /GPT_IMAGE_API_KEY/);
+
+  const noNanoKey = await client.callTool(
+    {
+      name: "generate_image_nano_banana",
+      arguments: { prompt: "a cat" },
+    },
+    undefined,
+    { timeout: 30_000 },
+  );
+  assert.equal(noNanoKey.isError, true);
+  assert.match(textOf(noNanoKey), /NANO_BANANA_API_KEY/);
 
   console.log("local smoke test passed");
   console.log("output directory:", outputDir);

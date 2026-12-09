@@ -1,6 +1,6 @@
 {
   "name": "img-mcp-server",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "IMG — a one-stop MCP image toolkit: generate, edit, crop, resize, rotate, convert, compress, inspect images, extract palettes, render HTML/ECharts, and remove backgrounds.",
   "repository": {
     "type": "git",
@@ -24,14 +24,15 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "node scripts/clean.mjs && tsc -p tsconfig.json",
     "postbuild": "node scripts/postbuild.mjs",
     "dev": "tsc -p tsconfig.json --watch",
     "start": "node dist/index.js",
     "test": "node test/unit.mjs",
     "test:local": "node test/local-smoke.mjs",
     "test:all": "node test/unit.mjs && node test/local-smoke.mjs",
-    "smoke": "node test/smoke.mjs",
+    "smoke:gpt-image": "node test/gpt-image-smoke.mjs",
+    "smoke:nano-banana": "node test/nano-banana-smoke.mjs",
     "prepack": "npm run build"
   },
   "keywords": [
@@ -41,6 +42,8 @@
     "sharp",
     "openai",
     "gpt-image",
+    "gemini",
+    "nano-banana",
     "image-generation",
     "image-editing",
     "image-processing",

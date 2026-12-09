@@ -1,11 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { RequestHandlerExtra } from "@modelcontextprotocol/sdk/shared/protocol.js";
-import type {
-  CallToolResult,
-  ServerNotification,
-  ServerRequest,
-} from "@modelcontextprotocol/sdk/types.js";
-import { formatError } from "./errors.js";
+import type { ImageProvider } from "./providers/types.js";
 import type { ImageProcessingService } from "./process-service.js";
 import type { RenderService } from "./render-service.js";
 import {
@@ -29,149 +23,29 @@ import {
   htmlToImageInputSchema,
 } from "./schemas-render.js";
 import {
-  editInputSchema,
-  generateInputSchema,
-  imageToolOutputSchema,
-} from "./schemas.js";
-import type { ImageService } from "./service.js";
-
-type ToolExtra = RequestHandlerExtra<ServerRequest, ServerNotification>;
+  LOCAL_ANNOTATIONS,
+  READONLY_ANNOTATIONS,
+  NETWORK_ANNOTATIONS,
+  runTool,
+} from "./tool-runtime.js";
 
 export interface ToolServices {
-  image: ImageService;
+  providers: ImageProvider[];
   processing: ImageProcessingService;
   render: RenderService;
 }
-
-const LOCAL_ANNOTATIONS = {
-  readOnlyHint: false,
-  destructiveHint: false,
-  idempotentHint: false,
-  openWorldHint: false,
-} as const;
-
-const READONLY_ANNOTATIONS = {
-  readOnlyHint: true,
-  destructiveHint: false,
-  idempotentHint: true,
-  openWorldHint: false,
-} as const;
-
-const NETWORK_ANNOTATIONS = {
-  readOnlyHint: false,
-  destructiveHint: false,
-  idempotentHint: false,
-  openWorldHint: true,
-} as const;
-
-function startToolProgress(extra: ToolExtra, label: string): () => void {
-  const progressToken = extra._meta?.progressToken;
-  if (progressToken === undefined) {
-    return () => {};
-  }
-
-  const startedAt = Date.now();
-  let progress = 0;
-  const timer = setInterval(() => {
-    progress += 1;
-    const seconds = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
-    const notification: ServerNotification = {
-      method: "notifications/progress",
-      params: {
-        progressToken,
-        progress,
-        message: `${label} (${seconds}s)`,
-      },
-    };
-    try {
-      void extra.sendNotification(notification).catch(() => {});
-    } catch {
-      // Progress notifications are best-effort only.
-    }
-  }, 5_000);
-  timer.unref();
-
-  return () => clearInterval(timer);
-}
-
-function successResult(output: object): CallToolResult {
-  return {
-    content: [
-      {
-        type: "text",
-        text: JSON.stringify(output, null, 2),
-      },
-    ],
-    structuredContent: output as Record<string, unknown>,
-  };
-}
-
-function errorResult(error: unknown): CallToolResult {
-  return {
-    content: [
-      {
-        type: "text",
-        text: `Error: ${formatError(error)}`,
-      },
-    ],
-    isError: true,
-  };
-}
-
-type ToolHandler = (
-  extra: ToolExtra,
-  label: string,
-  run: () => Promise<object>,
-) => Promise<CallToolResult>;
-
-const runTool: ToolHandler = async (extra, label, run) => {
-  const stopProgress = startToolProgress(extra, label);
-  try {
-    return successResult(await run());
-  } catch (error) {
-    return errorResult(error);
-  } finally {
-    stopProgress();
-  }
-};
 
 export function registerTools(
   server: McpServer,
   services: ToolServices,
 ): void {
-  const { image, processing, render } = services;
+  const { providers, processing, render } = services;
 
-  server.registerTool(
-    "generate_image",
-    {
-      title: "Generate image",
-      description:
-        "Generate one or more images with the OpenAI Images API (POST /v1/images/generations), save them to local disk, and return absolute file paths plus metadata. Image bytes are never returned. Requires OPENAI_API_KEY. The model defaults to IMG_MODEL (gpt-image-2.6-sunburst); set OPENAI_BASE_URL for OpenAI-compatible gateways.",
-      inputSchema: generateInputSchema,
-      outputSchema: imageToolOutputSchema,
-      annotations: NETWORK_ANNOTATIONS,
-    },
-    async (args, extra) =>
-      runTool(extra, "Generating image", () =>
-        image.generate(args, extra.signal),
-      ),
-  );
-
-  server.registerTool(
-    "edit_image",
-    {
-      title: "Edit image",
-      description:
-        "Edit or extend one or more local images with the OpenAI Images API (POST /v1/images/edits), optionally using a mask or markup, then save the results to local disk and return absolute file paths plus metadata. Source images must be local absolute paths (PNG, JPEG or WebP, under 50 MB each, up to 16). Requires OPENAI_API_KEY. Image bytes are never returned.",
-      inputSchema: editInputSchema,
-      outputSchema: imageToolOutputSchema,
-      annotations: NETWORK_ANNOTATIONS,
-    },
-    async (args, extra) =>
-      runTool(extra, "Editing image", () =>
-        image.edit(args, extra.signal),
-      ),
-  );
+  // Image-generation tools are model-specific and registered by providers as
+  // generate_image_<provider> / edit_image_<provider>.
+  for (const provider of providers) {
+    provider.register(server);
+  }
 
   server.registerTool(
     "crop_image",

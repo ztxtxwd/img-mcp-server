@@ -1,22 +1,45 @@
 import os from "node:os";
 import path from "node:path";
 
-/** The default GPT Image model used by generate_image/edit_image. */
-export const DEFAULT_MODEL = "gpt-image-2.6-sunburst";
+/** The default model used by the GPT Image provider. */
+export const DEFAULT_GPT_IMAGE_MODEL = "gpt-image-2.6-sunburst";
 
-export interface ServerConfig {
-  /** Optional: only generate_image/edit_image require it. */
+/** The default model used by the Nano Banana provider. */
+export const DEFAULT_NANO_BANANA_MODEL = "gemini-nano-banana-3";
+
+/** Gemini API base URL including the API version path. */
+export const DEFAULT_NANO_BANANA_BASE_URL =
+  "https://generativelanguage.googleapis.com/v1beta";
+
+/** Configuration for the GPT Image provider (OpenAI Images API). */
+export interface GptImageConfig {
+  /** Optional: only the GPT Image tools require it. */
   apiKey?: string;
   baseURL?: string;
   organization?: string;
   project?: string;
-  /** Model used when a generation tool call omits `model`. */
-  defaultModel: string;
+  /** Model used when a GPT Image tool call omits `model`. */
+  model: string;
+}
+
+/** Configuration for the Nano Banana provider (Gemini generateContent API). */
+export interface NanoBananaConfig {
+  /** Optional: only the Nano Banana tools require it. */
+  apiKey?: string;
+  /** Gemini API base URL including the version path. */
+  baseURL: string;
+  /** Model used by the Nano Banana tools. */
+  model: string;
+}
+
+export interface ServerConfig {
+  gptImage: GptImageConfig;
+  nanoBanana: NanoBananaConfig;
   /** Absolute fallback directory for saved images. */
   outputDir: string;
   /** Timeout for an image generation/editing request. */
   timeoutMs: number;
-  /** Retries performed by the OpenAI SDK. */
+  /** Retries performed by every image provider. */
   maxRetries: number;
   /** Timeout for downloading an image that the API returned as a URL. */
   downloadTimeoutMs: number;
@@ -54,11 +77,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   );
 
   return {
-    apiKey: readOptional(env, "OPENAI_API_KEY"),
-    baseURL: readOptional(env, "OPENAI_BASE_URL"),
-    organization: readOptional(env, "OPENAI_ORG_ID"),
-    project: readOptional(env, "OPENAI_PROJECT_ID"),
-    defaultModel: readOptional(env, "IMG_MODEL") ?? DEFAULT_MODEL,
+    gptImage: {
+      apiKey: readOptional(env, "GPT_IMAGE_API_KEY"),
+      baseURL: readOptional(env, "GPT_IMAGE_BASE_URL"),
+      organization: readOptional(env, "GPT_IMAGE_ORG_ID"),
+      project: readOptional(env, "GPT_IMAGE_PROJECT_ID"),
+      model: readOptional(env, "GPT_IMAGE_MODEL") ?? DEFAULT_GPT_IMAGE_MODEL,
+    },
+    nanoBanana: {
+      apiKey: readOptional(env, "NANO_BANANA_API_KEY"),
+      baseURL:
+        readOptional(env, "NANO_BANANA_BASE_URL") ??
+        DEFAULT_NANO_BANANA_BASE_URL,
+      model: readOptional(env, "NANO_BANANA_MODEL") ?? DEFAULT_NANO_BANANA_MODEL,
+    },
     outputDir,
     timeoutMs: readInt(env, "IMG_TIMEOUT_MS", 600_000, 1_000, 3_600_000),
     maxRetries: readInt(env, "IMG_MAX_RETRIES", 2, 0, 10),
@@ -71,4 +103,24 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     ),
     chromePath: readOptional(env, "IMG_CHROME_PATH"),
   };
+}
+
+const LEGACY_ENV_RENAMES: ReadonlyArray<readonly [string, string]> = [
+  ["OPENAI_API_KEY", "GPT_IMAGE_API_KEY"],
+  ["OPENAI_BASE_URL", "GPT_IMAGE_BASE_URL"],
+  ["OPENAI_ORG_ID", "GPT_IMAGE_ORG_ID"],
+  ["OPENAI_PROJECT_ID", "GPT_IMAGE_PROJECT_ID"],
+  ["IMG_MODEL", "GPT_IMAGE_MODEL"],
+  ["GEMINI_API_KEY", "NANO_BANANA_API_KEY"],
+  ["GEMINI_BASE_URL", "NANO_BANANA_BASE_URL"],
+];
+
+/** Return warnings for environment variables from the pre-provider layout. */
+export function legacyEnvWarnings(
+  env: NodeJS.ProcessEnv = process.env,
+): string[] {
+  return LEGACY_ENV_RENAMES.filter(([oldName]) => env[oldName] !== undefined).map(
+    ([oldName, newName]) =>
+      `${oldName} is no longer used; rename it to ${newName}.`,
+  );
 }

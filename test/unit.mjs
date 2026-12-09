@@ -8,6 +8,16 @@ import {
   materializeImages,
 } from "../dist/api-images.js";
 import { inspectImage } from "../dist/image-info.js";
+import { legacyEnvWarnings, loadConfig } from "../dist/config.js";
+import {
+  MAX_NANO_BANANA_SOURCE_IMAGES,
+  buildGeminiRequestUrl,
+  extractGeminiImages,
+} from "../dist/providers/nano-banana.js";
+import {
+  nanoBananaEditInputSchema,
+  nanoBananaGenerateInputSchema,
+} from "../dist/schemas-nano-banana.js";
 
 /** Build just enough of a PNG for format/dimension probing. */
 function makePng(width, height) {
@@ -182,6 +192,152 @@ const automaticName = await materializeImages([{ b64_json: pngBase64 }], {
 assert.match(
   automaticName[0].file_name,
   /^img-\d{8}-\d{6}-[0-9a-f]{6}\.png$/,
+);
+
+// --- Provider configuration is symmetric ---
+
+const providerConfig = loadConfig({
+  GPT_IMAGE_API_KEY: "gpt-key",
+  GPT_IMAGE_BASE_URL: "https://gpt.example/v1",
+  GPT_IMAGE_MODEL: "gpt-image-test",
+  NANO_BANANA_API_KEY: "nano-key",
+  NANO_BANANA_BASE_URL: "https://nano.example/v1beta",
+  NANO_BANANA_MODEL: "nano-test",
+});
+assert.equal(providerConfig.gptImage.apiKey, "gpt-key");
+assert.equal(providerConfig.gptImage.baseURL, "https://gpt.example/v1");
+assert.equal(providerConfig.gptImage.model, "gpt-image-test");
+assert.equal(providerConfig.nanoBanana.apiKey, "nano-key");
+assert.equal(providerConfig.nanoBanana.baseURL, "https://nano.example/v1beta");
+assert.equal(providerConfig.nanoBanana.model, "nano-test");
+
+const defaults = loadConfig({});
+assert.equal(defaults.gptImage.model, "gpt-image-2.6-sunburst");
+assert.equal(defaults.nanoBanana.model, "gemini-nano-banana-3");
+assert.equal(
+  defaults.nanoBanana.baseURL,
+  "https://generativelanguage.googleapis.com/v1beta",
+);
+
+assert.deepEqual(legacyEnvWarnings({ OPENAI_API_KEY: "x" }), [
+  "OPENAI_API_KEY is no longer used; rename it to GPT_IMAGE_API_KEY.",
+]);
+assert.deepEqual(legacyEnvWarnings({}), []);
+
+// --- Nano Banana (Gemini generateContent) ---
+
+assert.equal(
+  buildGeminiRequestUrl(
+    "https://wukong.support/v1beta/",
+    "gemini-nano-banana-3",
+    "test key",
+  ),
+  "https://wukong.support/v1beta/models/gemini-nano-banana-3:generateContent?key=test%20key",
+);
+
+const geminiCamel = {
+  candidates: [
+    {
+      content: {
+        parts: [
+          { text: "Here is the image:" },
+          { inlineData: { mimeType: "image/png", data: pngBase64 } },
+          {
+            thought: true,
+            inlineData: { mimeType: "image/png", data: "ignored" },
+          },
+        ],
+      },
+      finishReason: "STOP",
+    },
+  ],
+  usageMetadata: { totalTokenCount: 12 },
+};
+const geminiExtracted = extractGeminiImages(geminiCamel);
+assert.equal(geminiExtracted.entries.length, 1);
+assert.equal(geminiExtracted.entries[0].b64_json, pngBase64);
+assert.equal(geminiExtracted.mimeType, "image/png");
+assert.deepEqual(geminiExtracted.text, ["Here is the image:"]);
+assert.deepEqual(geminiExtracted.finishReasons, ["STOP"]);
+
+const geminiSnake = {
+  candidates: [
+    {
+      content: {
+        parts: [
+          {
+            inline_data: {
+              mime_type: "image/jpeg",
+              data: jpegBuffer.toString("base64"),
+            },
+          },
+        ],
+      },
+      finish_reason: "STOP",
+    },
+  ],
+  prompt_feedback: { block_reason: "SAFETY" },
+};
+const snakeExtracted = extractGeminiImages(geminiSnake);
+assert.equal(snakeExtracted.entries.length, 1);
+assert.equal(snakeExtracted.mimeType, "image/jpeg");
+assert.equal(snakeExtracted.blockReason, "SAFETY");
+
+const refused = extractGeminiImages({
+  candidates: [
+    {
+      content: { parts: [{ text: "I cannot create that image." }] },
+      finishReason: "IMAGE_SAFETY",
+    },
+  ],
+});
+assert.equal(refused.entries.length, 0);
+assert.deepEqual(refused.text, ["I cannot create that image."]);
+assert.deepEqual(refused.finishReasons, ["IMAGE_SAFETY"]);
+
+// The Nano Banana schemas only accept Nano Banana parameters.
+assert.equal(
+  nanoBananaGenerateInputSchema.safeParse({ prompt: "x", quality: "high" })
+    .success,
+  false,
+);
+assert.equal(
+  nanoBananaGenerateInputSchema.safeParse({
+    prompt: "x",
+    aspect_ratio: "16:9",
+    image_size: "2K",
+  }).success,
+  true,
+);
+assert.equal(
+  nanoBananaGenerateInputSchema.safeParse({ prompt: "x", aspect_ratio: "0:9" })
+    .success,
+  false,
+);
+assert.equal(
+  nanoBananaEditInputSchema.safeParse({
+    image: "/tmp/a.png",
+    prompt: "x",
+    mask: "/tmp/m.png",
+  }).success,
+  false,
+);
+assert.equal(
+  nanoBananaEditInputSchema.safeParse({
+    image: ["/tmp/a.png", "/tmp/b.png"],
+    prompt: "x",
+  }).success,
+  true,
+);
+assert.equal(
+  nanoBananaEditInputSchema.safeParse({
+    image: Array.from(
+      { length: MAX_NANO_BANANA_SOURCE_IMAGES + 1 },
+      (_, index) => `/tmp/${index}.png`,
+    ),
+    prompt: "x",
+  }).success,
+  false,
 );
 
 console.log("unit tests passed");
