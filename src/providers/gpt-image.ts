@@ -20,6 +20,7 @@ import type { ImageToolOutput } from "../schemas-image-output.js";
 import {
   gptImageEditInputSchema,
   gptImageGenerateInputSchema,
+  normalizeGptImageSize,
   type GptImageEditInput,
   type GptImageGenerateInput,
 } from "../schemas-gpt-image.js";
@@ -100,6 +101,7 @@ export class GptImageProvider implements ImageProvider {
     signal?: AbortSignal,
   ): Promise<ImageToolOutput> {
     const model = input.model ?? this.model;
+    const size = normalizeGptImageSize(input.size);
     const output = await prepareOutput(input, this.runtime.outputDir);
 
     const response = await this.getClient().images.generate(
@@ -107,7 +109,7 @@ export class GptImageProvider implements ImageProvider {
         prompt: input.prompt,
         model,
         n: input.n,
-        size: input.size,
+        size,
         quality: input.quality,
         background: input.background,
         output_format: input.output_format,
@@ -126,7 +128,7 @@ export class GptImageProvider implements ImageProvider {
     return this.finish(response as unknown as ApiImageResponse, {
       model,
       ...output,
-      requestedSize: input.size,
+      requestedSize: size,
       requestedQuality: input.quality,
       requestedBackground: input.background,
       requestedFormat: input.output_format,
@@ -138,6 +140,7 @@ export class GptImageProvider implements ImageProvider {
     signal?: AbortSignal,
   ): Promise<ImageToolOutput> {
     const model = input.model ?? this.model;
+    const size = normalizeGptImageSize(input.size);
     const output = await prepareOutput(input, this.runtime.outputDir);
     const sourcePaths = Array.isArray(input.image) ? input.image : [input.image];
 
@@ -189,7 +192,7 @@ export class GptImageProvider implements ImageProvider {
         prompt: input.prompt,
         model,
         n: input.n,
-        size: input.size,
+        size,
         quality: input.quality,
         background: input.background,
         input_fidelity: input.input_fidelity,
@@ -208,7 +211,7 @@ export class GptImageProvider implements ImageProvider {
     return this.finish(response as unknown as ApiImageResponse, {
       model,
       ...output,
-      requestedSize: input.size,
+      requestedSize: size,
       requestedQuality: input.quality,
       requestedBackground: input.background,
       requestedFormat: input.output_format,

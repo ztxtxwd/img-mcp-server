@@ -18,6 +18,11 @@ import {
   nanoBananaEditInputSchema,
   nanoBananaGenerateInputSchema,
 } from "../dist/schemas-nano-banana.js";
+import {
+  gptImageEditInputSchema,
+  gptImageGenerateInputSchema,
+  normalizeGptImageSize,
+} from "../dist/schemas-gpt-image.js";
 
 /** Build just enough of a PNG for format/dimension probing. */
 function makePng(width, height) {
@@ -339,6 +344,51 @@ assert.equal(
   }).success,
   false,
 );
+
+// --- GPT Image size handling ---
+// Non-multiples of 16 pass the schema and are rounded to the nearest
+// multiple of 16 by normalizeGptImageSize before the API call; aspect
+// ratio and maximum-resolution violations are rejected by the schema.
+
+for (const size of ["auto", "1536x1024", "1000x1000", "3840x2160", "2160x3840"]) {
+  assert.equal(
+    gptImageGenerateInputSchema.safeParse({ prompt: "x", size }).success,
+    true,
+    `generate size ${size} should be accepted`,
+  );
+  assert.equal(
+    gptImageEditInputSchema.safeParse({ image: "/tmp/a.png", prompt: "x", size })
+      .success,
+    true,
+    `edit size ${size} should be accepted`,
+  );
+}
+for (const size of ["0x1024", "3072x512", "4096x2048", "3840x3840"]) {
+  // 0 width; aspect 6:1; longest edge 4096; 3840x3840 exceeds the pixel cap.
+  assert.equal(
+    gptImageGenerateInputSchema.safeParse({ prompt: "x", size }).success,
+    false,
+    `generate size ${size} should be rejected`,
+  );
+}
+
+assert.equal(normalizeGptImageSize(undefined), undefined);
+assert.equal(normalizeGptImageSize("auto"), "auto");
+assert.equal(normalizeGptImageSize("1536x1024"), "1536x1024");
+assert.equal(normalizeGptImageSize("3840x2160"), "3840x2160");
+assert.equal(normalizeGptImageSize("2160x3840"), "2160x3840");
+// 1000 / 16 = 62.5, halfway values round up.
+assert.equal(normalizeGptImageSize("1000x1000"), "1008x1008");
+// 1080 / 16 = 67.5, halfway values round up.
+assert.equal(normalizeGptImageSize("1920x1080"), "1920x1088");
+assert.equal(normalizeGptImageSize("1023x767"), "1024x768");
+// Tiny dimensions clamp to the smallest multiple of 16.
+assert.equal(normalizeGptImageSize("8x8"), "16x16");
+assert.equal(normalizeGptImageSize("1x1"), "16x16");
+// Rounding can push a borderline aspect ratio out of range: reject locally.
+assert.throws(() => normalizeGptImageSize("1024x342"), /aspect ratio/);
+assert.throws(() => normalizeGptImageSize("3841x3841"), /3840x2160/);
+assert.throws(() => normalizeGptImageSize("bogus"), /WIDTHxHEIGHT/);
 
 console.log("unit tests passed");
 console.log("output directory:", outputDir);

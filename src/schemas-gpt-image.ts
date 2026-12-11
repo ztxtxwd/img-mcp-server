@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ToolInputError } from "./errors.js";
 import { fileNameSchema, outputDirSchema } from "./schemas-common.js";
 
 const qualitySchema = z
@@ -27,9 +28,58 @@ const sizeSchema = z
     const [width, height] = value.split("x").map(Number);
     return width > 0 && height > 0;
   }, "size dimensions must be positive")
+  .refine((value) => {
+    if (value === "auto") return true;
+    const [width, height] = value.split("x").map(Number);
+    return width * 3 >= height && height * 3 >= width;
+  }, "size aspect ratio must be between 1:3 and 3:1")
+  .refine((value) => {
+    if (value === "auto") return true;
+    const [width, height] = value.split("x").map(Number);
+    return (
+      Math.max(width, height) <= 3840 && width * height <= 3840 * 2160
+    );
+  }, "size must not exceed 3840x2160 (longest edge at most 3840px, at most 8294400 pixels)")
   .describe(
-    "The size of the image(s). Standard sizes are 1024x1024, 1536x1024 and 1024x1536; 'auto' lets the model choose. GPT Image 2.x models also accept arbitrary WIDTHxHEIGHT values (both divisible by 16, aspect ratio between 1:3 and 3:1, maximum 3840x2160). Defaults to auto.",
+    "The size of the image(s). Standard sizes are 1024x1024, 1536x1024 and 1024x1536; 'auto' lets the model choose. GPT Image 2.x models also accept arbitrary WIDTHxHEIGHT values (aspect ratio between 1:3 and 3:1, maximum 3840x2160); width and height that are not divisible by 16 are automatically rounded to the nearest multiple of 16. Defaults to auto.",
   );
+
+/**
+ * Round a WIDTHxHEIGHT size to the nearest multiple of 16, which GPT Image
+ * 2.x requires for both dimensions. Halfway values round up, and results
+ * below 16 are clamped to 16. "auto" and undefined pass through unchanged.
+ * Throws ToolInputError if the rounded size violates the aspect-ratio or
+ * maximum-resolution limits.
+ */
+export function normalizeGptImageSize(
+  size: string | undefined,
+): string | undefined {
+  if (size === undefined || size === "auto") return size;
+  const [rawWidth, rawHeight] = size.split("x").map(Number);
+  if (
+    !Number.isFinite(rawWidth) ||
+    !Number.isFinite(rawHeight) ||
+    rawWidth <= 0 ||
+    rawHeight <= 0
+  ) {
+    throw new ToolInputError(
+      "size must be 'auto' or positive WIDTHxHEIGHT.",
+    );
+  }
+  const width = Math.max(16, Math.round(rawWidth / 16) * 16);
+  const height = Math.max(16, Math.round(rawHeight / 16) * 16);
+  if (width * 3 < height || height * 3 < width) {
+    throw new ToolInputError(
+      `size aspect ratio must be between 1:3 and 3:1; ${size} rounds to ${width}x${height}.`,
+    );
+  }
+  if (Math.max(width, height) > 3840 || width * height > 3840 * 2160) {
+    throw new ToolInputError(
+      `size must not exceed 3840x2160; ${size} rounds to ${width}x${height}.`,
+    );
+  }
+  return `${width}x${height}`;
+}
 
 const promptSchema = z
   .string()

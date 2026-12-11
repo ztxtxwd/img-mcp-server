@@ -205,7 +205,7 @@ Nano Banana 走 Gemini 原生 `generateContent` 接口（示例）：
 | `prompt` | string | 是 | 图片描述，最长 32000 字符 |
 | `model` | string | 否 | 默认取 `GPT_IMAGE_MODEL` |
 | `n` | integer (1–10) | 否 | 生成数量，默认 1 |
-| `size` | string | 否 | `auto`、`1024x1024`、`1536x1024`、`1024x1536`；GPT Image 2.x 支持任意 `宽x高`（宽高被 16 整除、宽高比 1:3–3:1、最大 3840x2160） |
+| `size` | string | 否 | `auto`、`1024x1024`、`1536x1024`、`1024x1536`；GPT Image 2.x 支持任意 `宽x高`（宽高不是 16 倍数时自动就近取整到 16 倍数，半数向上取；宽高比 1:3–3:1、最大 3840x2160，超出范围本地报错） |
 | `quality` | string | 否 | `low` / `medium` / `high` / `xhigh` / `max` / `auto` |
 | `background` | string | 否 | `transparent` / `opaque` / `auto` |
 | `output_format` | string | 否 | `png` / `webp` / `jpeg` / `gif` / `svg` |
